@@ -1,0 +1,18 @@
+[Unit]
+Description=채용공고 수집 봇
+After=network.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+WorkingDirectory=/path/to/JobCrawling
+Environment=PYTHONPATH=/path/to/JobCrawling
+Environment=VIRTUAL_ENV=/path/to/JobCrawling/venv
+ExecStart=/path/to/JobCrawling/venv/bin/python3 /path/to/JobCrawling/job_bot_main.py
+Restart=on-failure
+RestartSec=60
+StandardOutput=append:/path/to/JobCrawling/logs/job_bot.stdout.log
+StandardError=append:/path/to/JobCrawling/logs/job_bot.stderr.log
+
+[Install]
+WantedBy=multi-user.target
