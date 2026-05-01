@@ -23,6 +23,33 @@ pip install discord.py
 
 `config.json`에 Discord webhook/bot 설정이 필요합니다. `config.example.json` 참고.
 
+## 자연어 명령 매핑
+
+사용자가 아래와 같이 요청하면 해당 명령을 즉시 실행하세요. 추가 확인 없이 바로 실행합니다.
+
+| 사용자 요청 예시 | 실행 명령 |
+|----------------|----------|
+| "오늘 공고 추천해줘", "오늘 나온 거 추천해줘" | `./venv/bin/python3 -m cli.main --mode today` |
+| "전체 공고 추천해줘", "지금까지 나온 것 중에 추천해줘", "누적 공고" | `./venv/bin/python3 -m cli.main --mode cumulative` |
+| "관심 공고 리뷰해줘", "🎯 표시한 것 추천해줘", "저장한 것 중에서 추천해줘" | `./venv/bin/python3 -m cli.main --mode review` |
+| "랭킹 없이 수집해줘", "빠르게 수집만 해줘" | `./venv/bin/python3 -m cli.main --no-rank` |
+| "이력서 갭 분석해줘" | `./venv/bin/python3 -m cli.resume_gap` |
+| "갭 분석 디스코드로 보내줘" | `./venv/bin/python3 -m cli.resume_gap --send` |
+| "관심 공고 갭 분석해줘", "🎯 공고 갭" | `./venv/bin/python3 -m cli.resume_gap --interested` |
+| "맞춤 이력서 만들어줘", "이력서 맞춰줘" | `./venv/bin/python3 -m cli.tailor` |
+| "지원 현황 보여줘", "상태 알려줘" | `./venv/bin/python3 status.py` |
+| "지원 현황 디스코드로 보내줘" | `./venv/bin/python3 status.py --send` |
+| "리액션 동기화해줘" | `./venv/bin/python3 reaction_sync.py` |
+
+## 실행 환경 주의사항
+
+이 프로젝트의 모든 Python 실행은 반드시 venv를 사용해야 합니다.
+
+- ✅ `./venv/bin/python3 -m cli.main`
+- ❌ `python3 -m cli.main` — pydantic 등 패키지가 없어 즉시 실패
+
+bash, subprocess, MCP python_repl 등 어떤 경로로든 Python을 실행할 때 항상 `./venv/bin/python3`를 사용하세요.
+
 ## Common Commands
 
 ```bash

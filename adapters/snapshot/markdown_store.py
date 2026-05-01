@@ -20,7 +20,14 @@ HEADERS = {
 
 BODY_SELECTORS = {
     "원티드":   ["[class*='JobDescription']", "[class*='job-description']", "section"],
-    "사람인":   [".user-content", "#job_content", ".cont_detail"],
+    "사람인":   [
+        "[class*='jv_cont']",
+        "[class*='wrap_jv']",
+        "[class*='job_desc']",
+        ".user-content",
+        "#job_content",
+        ".cont_detail",
+    ],
     "잡코리아": [".posting-detail", "#duty_wrap", ".tb-recruit-group"],
 }
 
@@ -58,6 +65,8 @@ def _fetch_snapshot(job: dict, today: str) -> str | None:
                 body_text = el.get_text("\n", strip=True)
                 break
         if not body_text:
+            for tag in soup.find_all(["nav", "header", "footer", "script", "style", "noscript"]):
+                tag.decompose()
             body_text = soup.get_text("\n", strip=True)[:5000]
 
         md = (

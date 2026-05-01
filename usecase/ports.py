@@ -31,3 +31,7 @@ class Notifier(Protocol):
         snapshots: dict[str, str],
         mode_label: str,
     ) -> None: ...
+
+
+class ResumeTailor(Protocol):
+    def tailor(self, job: dict, snapshot_text: str, gap_result: dict) -> str | None: ...
