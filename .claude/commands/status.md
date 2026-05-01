@@ -5,24 +5,24 @@
 **1단계 — 리액션 동기화 (봇 꺼져 있어도 최신화)**
 
 ```bash
-python3 reaction_sync.py
+./venv/bin/python3 reaction_sync.py
 ```
 
 **2단계 — 현황 출력**
 
 터미널 요약:
 ```bash
-python3 status.py
+./venv/bin/python3 status.py
 ```
 
 전체 목록 (지원한 것 전부):
 ```bash
-python3 status.py --detail
+./venv/bin/python3 status.py --detail
 ```
 
 Discord 발송:
 ```bash
-python3 status.py --send
+./venv/bin/python3 status.py --send
 ```
 
 출력 내용:

@@ -14,6 +14,7 @@ PROJECT_ROOT: Path = Path(
 DATA_DIR      = PROJECT_ROOT / "data"
 REPORTS_DIR   = PROJECT_ROOT / "reports"
 RESUME_DIR    = PROJECT_ROOT / "resume"
+TAILORED_DIR  = PROJECT_ROOT / "resume" / "tailored"
 LOGS_DIR      = PROJECT_ROOT / "logs"
 SNAPSHOTS_DIR = DATA_DIR / "snapshots"
 

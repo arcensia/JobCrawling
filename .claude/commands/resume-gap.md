@@ -5,7 +5,7 @@
 **1단계 — 데이터 수집 및 키워드 집계**
 
 ```bash
-python3 resume_gap.py --days 7
+./venv/bin/python3 -m cli.resume_gap --days 7
 ```
 
 출력된 JSON 결과를 읽고 아래를 분석하세요:
@@ -26,5 +26,5 @@ python3 resume_gap.py --days 7
 인사이트를 한 단락으로 요약한 뒤 아래 커맨드로 발송하세요:
 
 ```bash
-python3 resume_gap.py --send --days 7 --insight "여기에 인사이트 요약 텍스트"
+./venv/bin/python3 -m cli.resume_gap --send --days 7 --insight "여기에 인사이트 요약 텍스트"
 ```

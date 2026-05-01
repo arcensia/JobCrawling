@@ -18,9 +18,10 @@ import re
 import time
 from collections import Counter
 from datetime import date, timedelta
+from pathlib import Path
 import requests
 
-from core.path import SNAPSHOTS_DIR, RESUME_DIR, CONFIG_PATH
+from core.path import SNAPSHOTS_DIR, RESUME_DIR, CONFIG_PATH, APPLIED_PATH
 
 # 분석 대상 기술 키워드 목록
 TECH_KEYWORDS = [
@@ -190,20 +191,119 @@ def send_discord(result: dict, insight: str = ""):
     print(f"[discord] 갭 분석 리포트 발송 완료")
 
 
+def load_applied() -> list[dict]:
+    if not APPLIED_PATH.exists():
+        return []
+    return json.loads(APPLIED_PATH.read_text(encoding="utf-8"))
+
+
+def analyze_job(snapshot_text: str) -> dict:
+    """단일 공고 스냅샷 vs 이력서 — 키워드 갭 분석"""
+    resume_text = load_resume()
+    text = snapshot_text.lower()
+    gaps, have = [], []
+    for kw in TECH_KEYWORDS:
+        if kw not in text:
+            continue
+        (have if kw in resume_text else gaps).append(kw)
+    return {"gaps": gaps, "have": have}
+
+
+def format_job_report(job: dict, gap_result: dict) -> str:
+    lines = [
+        f"=== [{job['company']}] {job['title']} ===",
+        f"상태: {job.get('status', '-')}  |  URL: {job['url']}",
+        "",
+        "🔴 갭 (공고엔 있는데 이력서엔 없음):",
+        "  " + (", ".join(gap_result["gaps"]) if gap_result["gaps"] else "없음 (모두 커버됨)"),
+        "",
+        "✅ 강점 (매칭):",
+        "  " + (", ".join(gap_result["have"]) if gap_result["have"] else "(매칭 키워드 없음)"),
+    ]
+    return "\n".join(lines)
+
+
+def analyze_interested() -> list[tuple[dict, dict]]:
+    """applied.json의 interested 공고 전체 갭 분석"""
+    results = []
+    for job in load_applied():
+        if job.get("status") != "interested":
+            continue
+        sp = job.get("snapshot_path")
+        if not sp or not Path(sp).exists():
+            print(f"[gap] 스냅샷 없음: {job['company']} / {job['title'][:30]}")
+            continue
+        text = Path(sp).read_text(encoding="utf-8")
+        results.append((job, analyze_job(text)))
+    return results
+
+
+def send_discord_job(job: dict, gap_result: dict, webhook_url: str) -> None:
+    gap_text = ", ".join(f"`{k}`" for k in gap_result["gaps"][:12]) or "없음"
+    have_text = ", ".join(f"`{k}`" for k in gap_result["have"][:8]) or "없음"
+    embed = {
+        "title": f"🔍 공고 갭 분석 — {job['company']}",
+        "description": f"**{job['title']}**\n{job['url']}",
+        "color": 0x6366F1,
+        "fields": [
+            {"name": "🔴 갭 (이력서에 없음)", "value": gap_text, "inline": False},
+            {"name": "✅ 강점 (매칭)", "value": have_text, "inline": False},
+        ],
+        "footer": {"text": f"상태: {job.get('status', '-')}  •  {job.get('reacted_at', '')}"},
+    }
+    r = requests.post(webhook_url, json={"embeds": [embed]}, timeout=10)
+    r.raise_for_status()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--send", action="store_true", help="Discord로 발송")
-    parser.add_argument("--days", type=int, default=7, help="분석 기간 (기본 7일)")
+    parser.add_argument("--days", type=int, default=7, help="분석 기간 (기본 7일, 집계 모드)")
     parser.add_argument("--insight", type=str, default="", help="Claude 인사이트 텍스트 (옵션)")
+    parser.add_argument("--job-id", type=str, default="", help="특정 공고 단위 갭 분석")
+    parser.add_argument("--interested", action="store_true", help="관심 공고(🎯) 전체 갭 분석")
     args = parser.parse_args()
 
-    result = analyze(days=args.days)
+    if args.job_id:
+        applied = load_applied()
+        job = next((a for a in applied if a["job_id"] == args.job_id), None)
+        if not job:
+            print(f"[gap] job_id={args.job_id} 를 applied.json에서 찾을 수 없습니다.")
+        else:
+            sp = job.get("snapshot_path")
+            if not sp or not Path(sp).exists():
+                print(f"[gap] 스냅샷 파일 없음: {sp}")
+            else:
+                gap_result = analyze_job(Path(sp).read_text(encoding="utf-8"))
+                print(format_job_report(job, gap_result))
+                if args.send:
+                    cfg = load_config()
+                    webhook_url = cfg.get("discord", {}).get("webhook_url", "")
+                    if webhook_url:
+                        send_discord_job(job, gap_result, webhook_url)
+                        print("[discord] 발송 완료")
 
-    if result["total"] == 0:
-        print(f"[gap] 최근 {args.days}일간 스냅샷이 없습니다. main.py 를 먼저 실행하세요.")
+    elif args.interested:
+        results = analyze_interested()
+        if not results:
+            print("[gap] 관심 공고(🎯)가 없거나 스냅샷이 없습니다.")
+        else:
+            cfg = load_config() if args.send else {}
+            webhook_url = cfg.get("discord", {}).get("webhook_url", "") if args.send else ""
+            for job, gap_result in results:
+                print(format_job_report(job, gap_result))
+                print()
+                if webhook_url:
+                    send_discord_job(job, gap_result, webhook_url)
+                    time.sleep(1)
+            if args.send:
+                print(f"[discord] {len(results)}건 발송 완료")
+
     else:
-        print(format_report(result))
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-
-        if args.send:
-            send_discord(result, insight=args.insight)
+        result = analyze(days=args.days)
+        if result["total"] == 0:
+            print(f"[gap] 최근 {args.days}일간 스냅샷이 없습니다. main.py 를 먼저 실행하세요.")
+        else:
+            print(format_report(result))
+            if args.send:
+                send_discord(result, insight=args.insight)
