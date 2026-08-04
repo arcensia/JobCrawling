@@ -37,6 +37,7 @@ pip install discord.py
 | "갭 분석 디스코드로 보내줘" | `./venv/bin/python3 -m cli.resume_gap --send` |
 | "관심 공고 갭 분석해줘", "🎯 공고 갭" | `./venv/bin/python3 -m cli.resume_gap --interested` |
 | "맞춤 이력서 만들어줘", "이력서 맞춰줘" | `./venv/bin/python3 -m cli.tailor` |
+| "맞춤 이력서 빼고 수집해줘" | `./venv/bin/python3 -m cli.main --no-tailor` |
 | "지원 현황 보여줘", "상태 알려줘" | `./venv/bin/python3 status.py` |
 | "지원 현황 디스코드로 보내줘" | `./venv/bin/python3 status.py --send` |
 | "리액션 동기화해줘" | `./venv/bin/python3 reaction_sync.py` |
@@ -115,7 +116,20 @@ cli/main.py (Composition Root)
         5. ranker.rank(candidates, top_n)     → adapters/ranker/* (agent + fallback)
         6. snapshot_store.fetch_batch(top)    → adapters/snapshot/markdown_store.py → snapshot.*
         7. notifier.notify_recommendations()  → adapters/notifier/discord_webhook.py
+       ↓
+       usecase/tailor_new_interested.py  (cfg.tailor.enabled 이고 --no-tailor 아닐 때)
+        8. select_tailor_targets()            → domain/tailor_target.py (신규 🎯만 선별)
+        9. gap_analyzer.analyze()             → adapters/resume/keyword_gap.py
+       10. tailor_resume.execute()            → adapters/resume/claude_tailor.py → resume/tailored/
+       11. notifier.notify_tailored()         → Discord에 .md 첨부 발송
 ```
+
+**맞춤 이력서 자동 생성**은 추천 발송이 끝난 뒤 이어서 돕니다. 실행 시작 시점의 리액션
+동기화로 갱신된 `applied.json`에서 **최근 🎯 표시된 공고만** 골라 처리하며,
+누적된 관심 공고 전체를 다시 만들지 않습니다. 실패해도 추천 결과에는 영향이 없습니다
+(`cli/main.py`의 `_tailor_new_interested_safely`가 예외를 삼킴).
+
+기존에 쌓인 관심 공고를 일괄 생성하려면 `cli.tailor`를 직접 실행하세요.
 
 ### 디렉터리 구조
 
@@ -124,8 +138,12 @@ cli/main.py (Composition Root)
 | `domain/job.py` | `Job` 모델 (pydantic) |
 | `domain/filter.py` | 4년+ 차단, 경력 범위 등 순수 필터 함수 |
 | `domain/ranking.py` | 키워드 점수 기반 랭킹 (`keyword_score`) |
+| `domain/tailor_target.py` | 맞춤 이력서 생성 대상 선별 (`select_tailor_targets`) — 순수 규칙 |
 | `usecase/ports.py` | 5개 포트 (`JobCrawler`, `JobRepository`, `SnapshotStore`, `Ranker`, `Notifier`) — Protocol 정의 |
 | `usecase/recommend_today.py` | `RecommendJobs` 유스케이스 — 포트만 의존, 외부 import 0개 |
+| `usecase/tailor_new_interested.py` | `TailorNewInterested` — 신규 🎯 공고 맞춤 이력서 생성 + 알림 |
+| `adapters/resume/tailor_source.py` | `FileTailorSource` — applied.json / tailored 디렉터리 / 스냅샷 조회 |
+| `adapters/resume/keyword_gap.py` | `KeywordGapAnalyzer` + `TECH_KEYWORDS` — 공고 vs 이력서 갭 (cli/resume_gap.py도 재사용) |
 | `adapters/crawlers/composite.py` | `CompositeCrawler` — `job_bot.collect_all` 래핑 |
 | `adapters/repository/json_pool.py` | `JsonJobRepository` — `job_pool.*` 래핑 |
 | `adapters/snapshot/markdown_store.py` | `MarkdownSnapshotStore` — `snapshot.*` 래핑 |
@@ -168,6 +186,13 @@ cli/main.py (Composition Root)
 - `discord.webhook_url` — 웹훅 발송 URL (필수)
 - `discord.bot_token` / `channel_id` — bot.py, reaction_sync.py에 필요
 - `discord.top_n` — 개별 발송할 Top N 수 (기본 10)
+- `tailor.enabled` — 파이프라인 끝의 맞춤 이력서 자동 생성 on/off (기본 true)
+- `tailor.lookback_days` — 며칠 내 🎯 리액션까지 대상에 포함할지 (기본 2)
+- `tailor.max_per_run` — 1회 실행당 생성 상한 (기본 3, claude 호출당 최대 5분)
+
+`lookback_days` 기본값이 1이 아닌 이유: `adapters/sync/reaction.py`가 `reacted_at`을
+**UTC**로 기록하는데 파이프라인은 KST `date.today()`를 넘깁니다. 자정~09시 사이에 실행하면
+UTC 날짜가 하루 뒤처져 당일 리액션을 통째로 놓치므로 하루치 여유를 둡니다.
 
 ### agent_rank.py 동작 방식
 

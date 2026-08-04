@@ -10,6 +10,7 @@ Discord 웹훅 발송 + jobs_history.json 기록
 import json
 import time
 from datetime import date
+from pathlib import Path
 from typing import List, Dict
 
 import requests
@@ -47,6 +48,28 @@ class DiscordWebhookNotifier:
         records = self._send_top_jobs(self._webhook_url, top_dicts, snapshots, today)
         _send_rest_jobs(self._webhook_url, rest_dicts, today)
         _save_records(records, today)
+
+    def notify_tailored(self, job: dict, path: Path) -> None:
+        """맞춤 이력서 요약 임베드 + .md 파일 첨부 발송."""
+        if not self._webhook_url:
+            return
+
+        embed = {
+            "title": f"📝 맞춤 이력서 생성 — {job.get('company', '')}",
+            "description": f"**{job.get('title', '')}**\n{job.get('url', '')}",
+            "color": 0x8B5CF6,
+            "footer": {"text": f"{path.name}  •  {job.get('reacted_at', '')}"},
+        }
+        payload = {"embeds": [embed]}
+
+        r = requests.post(
+            self._webhook_url,
+            data={"payload_json": json.dumps(payload, ensure_ascii=False)},
+            files={"files[0]": (path.name, path.read_bytes(), "text/markdown")},
+            timeout=20,
+        )
+        r.raise_for_status()
+        time.sleep(0.5)
 
     @staticmethod
     def _send_header(webhook_url: str, total: int, top_n: int, today: str, mode_label: str = "오늘 신규"):

@@ -19,6 +19,14 @@ class DiscordConfig(BaseModel):
     top_n: int = 10
 
 
+class TailorConfig(BaseModel):
+    """신규 관심(🎯) 공고 맞춤 이력서 자동 생성 설정."""
+    enabled: bool = True
+    lookback_days: int = 2   # UTC/KST 날짜 어긋남 흡수를 위해 기본 2일
+    max_per_run: int = 3     # 1회 실행당 생성 상한 (claude 호출당 최대 5분)
+    timeout: int = 300
+
+
 class AppConfig(BaseModel):
     keywords: List[str]
     exclude_keywords: List[str] = []
@@ -29,6 +37,7 @@ class AppConfig(BaseModel):
     sites: Dict[str, bool]
     max_per_site: int = 0
     discord: DiscordConfig = DiscordConfig()
+    tailor: TailorConfig = TailorConfig()
 
 
 def load_config() -> AppConfig:

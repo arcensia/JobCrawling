@@ -16,5 +16,11 @@
     "bot_token": "YOUR_BOT_TOKEN",
     "channel_id": "YOUR_CHANNEL_ID",
     "top_n": 10
+  },
+  "tailor": {
+    "enabled": true,
+    "lookback_days": 2,
+    "max_per_run": 3,
+    "timeout": 300
   }
 }
