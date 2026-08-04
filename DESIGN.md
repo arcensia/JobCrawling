@@ -131,7 +131,17 @@ RecommendJobs.execute(mode)
      └─ claude -p (이력서 기반) → 실패 시 KeywordRanker fallback
   6. snapshot_store.fetch_batch(top) → Markdown 저장
   7. notifier.notify_recommendations() → Discord 웹훅 발송
+  ↓
+TailorNewInterested.execute()   ← cfg.tailor.enabled 이고 --no-tailor 아닐 때
+  8. select_tailor_targets()     → 최근 🎯 표시 + 미생성 공고만 (domain, 순수)
+  9. gap_analyzer.analyze()      → 공고 vs 이력서 키워드 갭
+ 10. tailor_resume.execute()     → claude -p → resume/tailored/{회사}_{job_id}.md
+ 11. notifier.notify_tailored()  → Discord에 .md 첨부 발송
 ```
+
+8~11단계는 추천 발송이 끝난 뒤 이어서 돌며, 실패해도 추천 결과에 영향을 주지 않는다
+(`_tailor_new_interested_safely`가 예외를 흡수). 누적된 관심 공고 전체를 다시 만들지 않고
+**최근 리액션분만** 처리하는 것이 핵심 — 전량 배치는 `cli/tailor.py`로 따로 실행한다.
 
 ### 실행 모드
 
@@ -152,6 +162,10 @@ RecommendJobs.execute(mode)
 | `SnapshotStore` | `cleanup/fetch_batch` | `MarkdownSnapshotStore` |
 | `Ranker` | `rank(jobs, top_n) → (top, rest)` | `AgentWithFallbackRanker`, `KeywordRanker` |
 | `Notifier` | `notify_recommendations(top, rest, snapshots, label)` | `DiscordWebhookNotifier` |
+| `ResumeTailor` | `tailor(job, snapshot_text, gap_result) → str \| None` | `ClaudeTailor` |
+| `TailorSource` | `interested_jobs/tailored_job_ids/read_snapshot` | `FileTailorSource` |
+| `GapAnalyzer` | `analyze(snapshot_text) → dict` | `KeywordGapAnalyzer` |
+| `TailoredNotifier` | `notify_tailored(job, path)` | `DiscordWebhookNotifier` |
 
 ---
 
@@ -211,9 +225,19 @@ RecommendJobs.execute(mode)
     "bot_token": "...",
     "channel_id": "...",
     "top_n": 10
+  },
+  "tailor": {
+    "enabled": true,
+    "lookback_days": 2,
+    "max_per_run": 3,
+    "timeout": 300
   }
 }
 ```
+
+`tailor.lookback_days`가 1이 아닌 이유: 리액션 동기화는 `reacted_at`을 UTC로 기록하는데
+파이프라인은 KST 날짜를 넘긴다. 자정~09시 실행 시 UTC 날짜가 하루 뒤처져 당일 리액션을
+놓치므로 하루치 여유를 둔다.
 
 ---
 

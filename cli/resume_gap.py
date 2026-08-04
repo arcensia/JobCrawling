@@ -21,43 +21,14 @@ from datetime import date, timedelta
 from pathlib import Path
 import requests
 
-from core.path import SNAPSHOTS_DIR, RESUME_DIR, CONFIG_PATH, APPLIED_PATH
+from core.path import SNAPSHOTS_DIR, CONFIG_PATH, APPLIED_PATH
 
-# 분석 대상 기술 키워드 목록
-TECH_KEYWORDS = [
-    # 언어
-    "python", "java", "kotlin", "node.js", "nodejs", "typescript", "go", "golang", "rust", "c#",
-    # 프레임워크
-    "fastapi", "spring", "spring boot", "django", "flask", "express", "nestjs", "nest.js",
-    # 데이터베이스
-    "postgresql", "mysql", "mongodb", "redis", "elasticsearch", "cassandra", "dynamodb",
-    "mssql", "oracle", "sqlite",
-    # 메시징
-    "kafka", "rabbitmq", "sqs", "pubsub",
-    # 인프라
-    "docker", "kubernetes", "k8s", "aws", "gcp", "azure", "terraform", "ansible",
-    "nginx", "linux",
-    # CI/CD
-    "gitlab", "github actions", "jenkins", "ci/cd", "cicd",
-    # 패턴/개념
-    "msa", "microservice", "rest api", "restful", "grpc", "graphql",
-    "비동기", "async", "celery", "event driven",
-    # 모니터링
-    "grafana", "prometheus", "datadog", "sentry",
-]
+# 키워드 목록과 단일 공고 갭 분석은 어댑터에 있다 (cli/tailor.py, 파이프라인도 같은 구현 사용)
+from adapters.resume.keyword_gap import TECH_KEYWORDS, analyze_job, load_resume_text as load_resume
 
 
 def load_config() -> dict:
     return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-
-
-def load_resume() -> str:
-    parts = []
-    for fname in ["이력서.txt", "경력기술서.txt"]:
-        p = RESUME_DIR / fname
-        if p.exists():
-            parts.append(p.read_text(encoding="utf-8").lower())
-    return " ".join(parts)
 
 
 def collect_snapshots(days: int = 7) -> list[str]:
@@ -195,18 +166,6 @@ def load_applied() -> list[dict]:
     if not APPLIED_PATH.exists():
         return []
     return json.loads(APPLIED_PATH.read_text(encoding="utf-8"))
-
-
-def analyze_job(snapshot_text: str) -> dict:
-    """단일 공고 스냅샷 vs 이력서 — 키워드 갭 분석"""
-    resume_text = load_resume()
-    text = snapshot_text.lower()
-    gaps, have = [], []
-    for kw in TECH_KEYWORDS:
-        if kw not in text:
-            continue
-        (have if kw in resume_text else gaps).append(kw)
-    return {"gaps": gaps, "have": have}
 
 
 def format_job_report(job: dict, gap_result: dict) -> str:

@@ -12,6 +12,7 @@ Clean Architecture (Ports & Adapters) 패턴으로 설계되어 확장성과 테
   - 추천 공고 Discord 웹훅 발송 (Top N 개별 메시지)
   - 공고 리액션(지원함, 관심있음, 거절) 실시간 동기화
 - **이력서 갭 분석**: 수집된 공고들을 분석하여 현재 이력서에서 보완해야 할 기술 스택 도출
+- **맞춤 이력서 자동 생성**: 🎯 리액션을 단 공고에 맞춰 이력서를 재구성한 뒤 Discord로 첨부 발송 (매일 수집 파이프라인에 연결)
 - **Clean Architecture**: 비즈니스 로직과 외부 라이브러리/프레임워크가 엄격히 분리된 구조
 
 ## 🛠 설치 및 설정
@@ -73,6 +74,12 @@ python3 -m cli.main --mode cumulative
 
 # 이력서 기술 스택 갭 분석 (최근 7일 기준)
 python3 -m cli.resume_gap --send
+
+# 맞춤 이력서 생성 생략하고 수집만
+python3 -m cli.main --no-tailor
+
+# 관심(🎯) 공고 전체에 대해 맞춤 이력서 일괄 생성
+python3 -m cli.tailor
 
 # Discord 리액션 동기화 봇 실행 (실시간)
 python3 -m cli.bot

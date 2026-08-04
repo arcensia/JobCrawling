@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Protocol
 
 
@@ -35,3 +36,17 @@ class Notifier(Protocol):
 
 class ResumeTailor(Protocol):
     def tailor(self, job: dict, snapshot_text: str, gap_result: dict) -> str | None: ...
+
+
+class TailorSource(Protocol):
+    def interested_jobs(self) -> list[dict]: ...
+    def tailored_job_ids(self) -> set[str]: ...
+    def read_snapshot(self, path: str) -> str | None: ...
+
+
+class GapAnalyzer(Protocol):
+    def analyze(self, snapshot_text: str) -> dict: ...
+
+
+class TailoredNotifier(Protocol):
+    def notify_tailored(self, job: dict, path: Path) -> None: ...
