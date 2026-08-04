@@ -1,6 +1,7 @@
 # 민감정보
 config.json
-resume/
+# 루트에 고정 — 앞의 /가 없으면 adapters/resume/ 같은 소스 디렉터리까지 무시된다
+/resume/
 
 # 생성 데이터 (로컬 전용)
 data/
