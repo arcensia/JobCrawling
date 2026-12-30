@@ -1,6 +1,6 @@
 # 채용공고 자동 수집 봇 — 설계서 v3
 
-작성일: 2026-04-28
+작성일: 2026-04-28 (2026-12 갱신: 점핏 수집 추가)
 
 ---
 
@@ -9,23 +9,23 @@
 - **직군**: 백엔드 / 풀스택 개발자 (Python, Java, Node.js, Spring 등)
 - **경력**: 주니어 (1~3년, 신입 포함 선택 가능)
 - **지역**: 서울 / 수도권 (경기, 인천)
-- **사이트**: 원티드, 사람인, 잡코리아
-- **실행 주기**: 매일 오전 9시 (로컬 Mac cron)
+- **사이트**: 원티드, 사람인, 잡코리아, 점핏
+- **실행 방식**: 직접 실행 (필요하면 cron으로 매일 오전 9시 예약)
 - **전달 방식**: Discord 웹훅 — Top N 공고를 개별 메시지로 발송
-- **AI 랭킹**: `claude -p` CLI로 이력서 기반 Top N 추출 (실패 시 키워드 점수 fallback)
+- **AI 랭킹**: `claude -p` CLI 또는 로컬 Ollama로 이력서 기반 Top N 추출 (실패 시 키워드 점수 fallback)
 
 ---
 
 ## 1. 실행 환경과 트리거
 
-로컬 Mac에서 cron으로 실행.
+로컬에서 `python3 -m cli.main`으로 직접 실행한다. 예약 실행이 필요하면 cron에 등록한다.
 
 ```
-# crontab -e
-0 9 * * * /path/to/JobCrawling/cron.sh >> logs/cron.log 2>&1
+# crontab -e (예시)
+0 9 * * * /path/to/JobCrawling/cron.sh >> /path/to/JobCrawling/logs/cron.log 2>&1
 ```
 
-`cron.sh`는 venv 활성화 후 `python3 -m cli.main`을 실행한다.
+`cron.sh`는 venv의 Python으로 `cli.main --mode today`를 실행한다.
 
 ---
 
@@ -50,7 +50,7 @@ domain/       — 순수 비즈니스 규칙 (외부 의존 0개)
 ## 3. 프로젝트 구조
 
 ```
-job_crowling/
+JobCrawling/
 ├── cli/
 │   ├── main.py             # 메인 진입점 — 어댑터 조립 + RecommendJobs 실행
 │   ├── resume_gap.py       # 이력서 갭 분석 진입점
@@ -67,18 +67,21 @@ job_crowling/
 │
 ├── adapters/
 │   ├── crawlers/
-│   │   ├── composite.py    # CompositeCrawler — job_bot.collect_all 래핑
+│   │   ├── composite.py    # CompositeCrawler — 4개 사이트 수집·필터·중복 제거
 │   │   ├── wanted.py       # 원티드 어댑터
 │   │   ├── saramin.py      # 사람인 어댑터
 │   │   ├── jobkorea.py     # 잡코리아 어댑터
+│   │   ├── jumpit.py       # 점핏 어댑터
+│   │   ├── http.py         # 재시도하는 공용 GET
 │   │   └── filters.py      # 크롤러 공통 필터 유틸
 │   ├── repository/
-│   │   └── json_pool.py    # JsonJobRepository — job_pool.* 래핑
+│   │   └── json_pool.py    # JsonJobRepository — 신규/열림/닫힘 추적
 │   ├── snapshot/
 │   │   └── markdown_store.py # MarkdownSnapshotStore — 공고 원문 저장
 │   ├── ranker/
 │   │   ├── keyword.py      # KeywordRanker — domain 함수만 사용
-│   │   └── agent_with_fallback.py # AgentWithFallbackRanker — claude CLI + fallback
+│   │   ├── agent_with_fallback.py # AgentWithFallbackRanker — claude CLI + fallback
+│   │   └── ollama_ranker.py # OllamaRanker — 로컬 LLM + fallback
 │   └── notifier/
 │       └── discord_webhook.py # DiscordWebhookNotifier — 웹훅 발송 + 기록
 │
@@ -94,17 +97,14 @@ job_crowling/
 │   └── snapshots/{date}/   # 공고 원문 Markdown
 │
 ├── resume/
-│   ├── 이력서.txt          # agent_rank.py가 Claude에게 직접 읽히는 파일
+│   ├── 이력서.txt          # 랭커가 읽는 파일 (커밋하지 않음)
 │   └── 경력기술서.txt
 │
 ├── config.json             # 키워드/경력/사이트/Discord 설정
 ├── config.example.json     # 설정 템플릿
 │
-# 레거시 모듈 (어댑터가 지연 import로 호출)
-├── job_bot.py              # 크롤러 + 공고 수집 로직
-├── job_pool.py             # 풀 관리 — 신규/열림/닫힘 추적
-├── agent_rank.py           # claude -p CLI 호출로 이력서 기반 랭킹
-├── snapshot.py             # URL fetch → Markdown 저장
+# 루트 스크립트
+├── job_bot.py              # 초기 단독 실행 크롤러 (현재 파이프라인은 쓰지 않음)
 ├── reaction_sync.py        # Discord API 폴링으로 리액션 동기화
 └── status.py               # 구직 현황 요약
 ```
@@ -114,7 +114,7 @@ job_crowling/
 ## 4. 데이터 흐름
 
 ```
-cron 트리거 (09:00)
+직접 실행 또는 cron
   ↓
 cli/main.py — 어댑터 조립 (Composition Root)
   ↓
@@ -122,12 +122,12 @@ reaction_sync.sync_once()   ← 리액션 동기화 (applied.json 갱신)
   ↓
 RecommendJobs.execute(mode)
   1. snapshot_store.cleanup(retain_days=30)
-  2. crawler.fetch()         → CompositeCrawler → job_bot.collect_all
-  3. repo.load/update/       → JsonJobRepository → job_pool.*
+  2. crawler.fetch()         → CompositeCrawler → 사이트별 어댑터 4개
+  3. repo.load/update/       → JsonJobRepository
      flush_closed/save
   4. repo.candidates(mode)   → 후보 공고 선정
-  5. ranker.rank(top_n)      → AgentWithFallbackRanker
-     └─ claude -p (이력서 기반) → 실패 시 KeywordRanker fallback
+  5. ranker.rank(top_n)      → AgentWithFallbackRanker 또는 OllamaRanker
+     └─ LLM (이력서 기반) → 실패 시 keyword_score fallback
   6. snapshot_store.fetch_batch(top) → Markdown 저장
   7. notifier.notify_recommendations() → Discord 웹훅 발송
   ↓
@@ -159,7 +159,7 @@ TailorNewInterested.execute()   ← cfg.tailor.enabled 이고 --no-tailor 아닐
 | `JobCrawler` | `fetch() → list[dict]` | `CompositeCrawler` |
 | `JobRepository` | `load/save/update/flush_closed/candidates/summary` | `JsonJobRepository` |
 | `SnapshotStore` | `cleanup/fetch_batch` | `MarkdownSnapshotStore` |
-| `Ranker` | `rank(jobs, top_n) → (top, rest)` | `AgentWithFallbackRanker`, `KeywordRanker` |
+| `Ranker` | `rank(jobs, top_n) → (top, rest)` | `AgentWithFallbackRanker`, `OllamaRanker`, `KeywordRanker` |
 | `Notifier` | `notify_recommendations(top, rest, snapshots, label)` | `DiscordWebhookNotifier` |
 | `ResumeTailor` | `tailor(job, snapshot_text, gap_result) → str \| None` | `ClaudeTailor` |
 | `TailorSource` | `interested_jobs/tailored_job_ids/read_snapshot` | `FileTailorSource` |
@@ -174,24 +174,28 @@ TailorNewInterested.execute()   ← cfg.tailor.enabled 이고 --no-tailor 아닐
 - 엔드포인트: `/api/chaos/navigation/v1/results` (공개 JSON API)
 - 경력/지역 필터링은 클라이언트에서 수행
 
+### 점핏
+- 공개 JSON 목록 API (`/api/positions`), 서버/백엔드·웹 풀스택 직군
+- 경력/지역 필터링은 클라이언트에서 수행
+
 ### 사람인 / 잡코리아
 - HTML 파싱 (BeautifulSoup)
 - 셀렉터 변경 시 `adapters/crawlers/{saramin,jobkorea}.py`만 수정
 
 ### 공통
 - User-Agent는 실제 브라우저처럼 설정
-- 키워드 사이 `time.sleep(1)` 적용 (차단 회피)
-- 타임아웃 15초, collector별 독립 try/except (한 사이트 실패 시 전체 중단 없음)
+- 사이트 요청 사이 0.8초 대기
+- 연결 실패·429·5xx는 최대 3회 시도, 타임아웃 15초, collector별 독립 try/except (한 사이트 실패 시 전체 중단 없음)
 
 ---
 
-## 7. AI 랭킹 (agent_rank.py)
+## 7. AI 랭킹 (adapters/ranker/)
 
-`claude -p` CLI를 subprocess로 호출. `resume/이력서.txt`와 `resume/경력기술서.txt`를 Read 툴로 읽게 한 뒤 JSON 형식으로 Top N 공고를 반환받는다.
+기본 랭커는 `claude -p` CLI를 subprocess로 호출. `resume/이력서.txt`와 `resume/경력기술서.txt`를 Read 툴로 읽게 한 뒤 JSON 형식으로 Top N 공고를 반환받는다.
 
 - 타임아웃: 5분
-- Claude CLI 없거나 타임아웃 시 → `KeywordRanker` (keyword_score 기반)로 자동 fallback
-- `AgentWithFallbackRanker`가 분기 책임을 담당
+- Claude CLI가 없거나 실패·타임아웃·응답 해석 실패 시 → `keyword_score`로 자동 fallback (`AgentWithFallbackRanker`)
+- `--ranker ollama`는 이력서 본문을 프롬프트에 넣어 로컬 Ollama를 호출하며, 연결 실패·타임아웃·응답 해석 실패 시 같은 방식으로 fallback (`OllamaRanker`)
 
 ---
 
@@ -217,7 +221,7 @@ TailorNewInterested.execute()   ← cfg.tailor.enabled 이고 --no-tailor 아닐
   "years_max": 3,
   "include_newbie": false,
   "locations": ["서울", "경기", "인천"],
-  "sites": { "wanted": true, "saramin": true, "jobkorea": true },
+  "sites": { "wanted": true, "saramin": true, "jobkorea": true, "jumpit": true },
   "max_per_site": 0,
   "discord": {
     "webhook_url": "...",
@@ -253,6 +257,7 @@ TailorNewInterested.execute()   ← cfg.tailor.enabled 이고 --no-tailor 아닐
 ## 11. 테스트
 
 `tests/test_recommend_today.py` — fake 어댑터 5개를 주입, monkeypatch 0개.
+크롤러 파서·재시도·fallback 랭커 테스트는 가상 데이터만 쓰며 네트워크에 접속하지 않는다.
 
 ```bash
 source venv/bin/activate && python -m pytest -q
@@ -269,9 +274,9 @@ source venv/bin/activate && python -m pytest -q
 2. `cli/main.py`에서 `DiscordWebhookNotifier` → `SlackNotifier` 교체
 3. domain/usecase 0줄 변경
 
-### 새 크롤러 (예: 점핏)
-1. `adapters/crawlers/jumpit.py`에 `JumpitCrawler` 작성 (`fetch() → list[dict]`)
-2. `CompositeCrawler`에 합치거나 use case에 두 번째 crawler로 주입
+### 새 크롤러
+1. `adapters/crawlers/{site}.py`에 `fetch_{site}(...) → list[dict]` 작성 (예: `jumpit.py`)
+2. `CompositeCrawler`의 `SITE_LABELS`와 `fetch()`에 추가
 3. `config.json`의 `sites.*`에 토글 추가
 
 ### 새 랭킹 전략

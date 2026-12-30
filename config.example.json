@@ -8,7 +8,8 @@
   "sites": {
     "wanted": true,
     "saramin": true,
-    "jobkorea": true
+    "jobkorea": true,
+    "jumpit": true
   },
   "max_per_site": 15,
   "discord": {

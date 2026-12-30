@@ -1,5 +1,8 @@
 # 민감정보
 config.json
+.env
+.env.*
+!.env.example
 # 루트에 고정 — 앞의 /가 없으면 adapters/resume/ 같은 소스 디렉터리까지 무시된다
 /resume/
 
@@ -8,12 +11,17 @@ data/
 reports/
 logs/
 status.json
+*.log
+*.db
+*.sqlite
+*.sqlite3
 
 # 파이썬
 venv/
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
 
 # IDE
 .idea/

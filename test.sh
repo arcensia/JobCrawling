@@ -11,9 +11,9 @@ echo "2. config.json 확인..."
 if [ -f "config.json" ]; then
     echo "✓ config.json 존재"
 else
-    echo "✗ config.json 없음 (생성됨)"
+    echo "✗ config.json 없음 (config.example.json 을 복사해 만드세요)"
 fi
 echo ""
 echo "3. 테스트 실행..."
 echo ""
-python3 job_bot_main.py test
+python3 -m pytest -q
