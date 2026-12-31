@@ -76,11 +76,14 @@ def main(
     notifier = DiscordWebhookNotifier(
         webhook_url=cfg.discord.webhook_url,
         top_n=cfg.discord.top_n,
+        spotlight_n=cfg.discord.spotlight_n,
+        send_rest=cfg.discord.send_rest,
+        carry_over_days=cfg.discord.carry_over_days,
     )
 
     usecase = RecommendJobs(
         crawler=CompositeCrawler(cfg),
-        repo=JsonJobRepository(exclude_keywords=cfg.exclude_keywords),
+        repo=JsonJobRepository(exclude_keywords=cfg.exclude_keywords, carry_over_days=cfg.discord.carry_over_days),
         snapshot_store=MarkdownSnapshotStore(delay=1.2),
         ranker=ranker,
         notifier=notifier,

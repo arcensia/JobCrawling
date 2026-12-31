@@ -2,9 +2,11 @@
 # -*- coding: utf-8 -*-
 """
 Discord 웹훅 발송 + jobs_history.json 기록
-- 헤더 요약 메시지 1개
+- 헤더 요약 메시지 1개 (리액션 안내는 여기 한 번만)
 - Top N 공고는 각각 개별 메시지 (리액션 추적 가능)
-- 나머지는 사이트별 묶음 임베드 (참고용)
+  · 상위 spotlight_n 건은 이유·강점·경고까지 상세
+  · 나머지는 제목·회사·이유 한 줄로 압축
+- "참고 공고" 묶음은 send_rest=True 일 때만 (기본 꺼짐 — 하루 100건을 읽는 비용이 더 컸다)
 """
 
 import json
@@ -24,12 +26,73 @@ SITE_COLORS = {
     "잡코리아": 0x00C08B,
 }
 
-REACTION_GUIDE = "✅ 지원함  |  🎯 관심  |  ❌ 패스"
+REACTION_GUIDE = "🎯 관심  |  ✅ 지원함  |  ❌ 패스"
+
+
+def build_header_description(
+    total: int, top_n: int, carried: int, spotlight_n: int, carry_over_days: int,
+) -> str:
+    """헤더 임베드 본문. 안내 문구의 숫자는 설정값을 그대로 따른다."""
+    breakdown = f"새 공고 {total - carried}건 + 못 본 지난 추천 {carried}건" if carried else f"후보 {total}건"
+    if spotlight_n < 1:
+        detail = "모두 짧게 표시."
+    elif spotlight_n >= top_n:
+        detail = "모두 상세."
+    else:
+        detail = f"상위 {spotlight_n}건은 상세, 나머지는 짧게."
+    lines = [f"{breakdown} → 프로필 매칭 **Top {top_n}건**. {detail}", "", REACTION_GUIDE]
+    if carry_over_days > 0:
+        lines.append(f"못 본 추천은 {carry_over_days}일간 다시 후보에 올라옴 (↩ 표시). 안 볼 거면 ❌")
+    return "\n".join(lines)
+
+
+def build_description(job: dict, spotlight: bool, has_snapshot: bool) -> str:
+    """공고 1건의 임베드 본문. spotlight=False 면 한눈에 읽히는 2~3줄로 줄인다.
+
+    순수 함수 — 테스트에서 네트워크 없이 검증한다.
+    """
+    company = job.get("company", "—")
+    location = job.get("location", "—")
+    reason = job.get("_reason", "")
+    fit_points = job.get("_fit_points", [])
+    red_flags = job.get("_red_flags", [])
+    tags = job.get("tags", "")
+
+    carried = job.get("_carried_from", "")
+    carried_line = f"↩ {carried[5:]} 추천, 아직 리액션 없음" if carried else ""
+
+    if not spotlight:
+        lines = [f"🏢 **{company}** · 📍 {location}" + (f" · {carried_line}" if carried_line else "")]
+        if reason:
+            lines.append(f"💡 {reason[:120]}")
+        if red_flags:
+            lines.append(f"⚠️ {red_flags[0][:80]}")
+        return "\n".join(lines)
+
+    lines = [f"🏢 **{company}**", f"📍 {location}"]
+    if carried_line:
+        lines.append(carried_line)
+    if reason:
+        lines.append(f"\n💡 {reason}")
+    if fit_points:
+        lines.append("✅ " + " / ".join(fit_points[:3]))
+    if red_flags:
+        lines.append("⚠️ " + " / ".join(red_flags[:2]))
+    if tags and not fit_points:
+        lines.append(f"🏷 {tags[:100]}")
+    if has_snapshot:
+        lines.append("💾 스냅샷 저장됨")
+    return "\n".join(lines)
+
 
 class DiscordWebhookNotifier:
-    def __init__(self, webhook_url: str, top_n: int):
+    def __init__(self, webhook_url: str, top_n: int, spotlight_n: int = 3, send_rest: bool = False,
+                 carry_over_days: int = 7):
         self._webhook_url = webhook_url
         self._top_n = top_n
+        self._spotlight_n = spotlight_n
+        self._send_rest = send_rest
+        self._carry_over_days = carry_over_days
 
     def notify_recommendations(
         self,
@@ -43,10 +106,15 @@ class DiscordWebhookNotifier:
 
         top_dicts = list(top_jobs)
         rest_dicts = list(rest_jobs)
+        carried = sum(1 for j in top_dicts + rest_dicts if j.get("_carried_from"))
 
-        self._send_header(self._webhook_url, total, self._top_n, today, mode_label)
-        records = self._send_top_jobs(self._webhook_url, top_dicts, snapshots, today)
-        _send_rest_jobs(self._webhook_url, rest_dicts, today)
+        self._send_header(self._webhook_url, total, self._top_n, today, mode_label, carried=carried,
+                          spotlight_n=self._spotlight_n, carry_over_days=self._carry_over_days)
+        records = self._send_top_jobs(
+            self._webhook_url, top_dicts, snapshots, today, spotlight_n=self._spotlight_n,
+        )
+        if self._send_rest:
+            _send_rest_jobs(self._webhook_url, rest_dicts, today)
         _save_records(records, today)
 
     def notify_tailored(self, job: dict, path: Path) -> None:
@@ -72,14 +140,14 @@ class DiscordWebhookNotifier:
         time.sleep(0.5)
 
     @staticmethod
-    def _send_header(webhook_url: str, total: int, top_n: int, today: str, mode_label: str = "오늘 신규"):
+    def _send_header(webhook_url: str, total: int, top_n: int, today: str,
+                     mode_label: str = "오늘 신규", carried: int = 0,
+                     spotlight_n: int = 3, carry_over_days: int = 7):
         payload = {
             "embeds": [{
                 "title": f"📋 채용공고 추천 [{mode_label}] — {today}",
-                "description": (
-                    f"백엔드 / 풀스택 · 주니어(1~3년) · 서울/수도권\n"
-                    f"후보 **{total}건** → 이력서 매칭 **Top {top_n}건** 상세 안내\n\n"
-                    f"{REACTION_GUIDE}"
+                "description": build_header_description(
+                    total, top_n, carried, spotlight_n, carry_over_days,
                 ),
                 "color": 0x5865F2,
             }]
@@ -93,9 +161,10 @@ class DiscordWebhookNotifier:
             jobs: list,
             job_snapshots: dict,
             today: str | None = None,
+            spotlight_n: int = 3,
     ) -> list[dict]:
         """
-        Top N 공고를 각각 개별 메시지로 발송.
+        Top N 공고를 각각 개별 메시지로 발송. 상위 spotlight_n 건만 상세.
         반환: [{job_id, message_id, company, title, url, snapshot_path}, ...]
         """
         today = today or date.today().isoformat()
@@ -109,37 +178,17 @@ class DiscordWebhookNotifier:
 
             title = job.get("title", "(제목없음)")
             company = job.get("company", "—")
-            location = job.get("location", "—")
-            tags = job.get("tags", "")
             url = job.get("url", "")
             snap_path = job_snapshots.get(jid)
 
             rank_emoji = ["🥇", "🥈", "🥉"] + ["🔹"] * 97
-            reason = job.get("_reason", "")
-            fit_points = job.get("_fit_points", [])
-            red_flags = job.get("_red_flags", [])
-
-            desc_lines = [
-                f"🏢 **{company}**",
-                f"📍 {location}",
-            ]
-            if reason:
-                desc_lines.append(f"\n💡 {reason}")
-            if fit_points:
-                desc_lines.append("✅ " + " / ".join(fit_points[:3]))
-            if red_flags:
-                desc_lines.append("⚠️ " + " / ".join(red_flags[:2]))
-            if tags and not fit_points:
-                desc_lines.append(f"🏷 {tags[:100]}")
-            if snap_path:
-                desc_lines.append("💾 스냅샷 저장됨")
-            desc_lines.append(f"\n{REACTION_GUIDE}")
+            description = build_description(job, spotlight=i <= spotlight_n, has_snapshot=bool(snap_path))
 
             payload = {
                 "embeds": [{
                     "title": f"{rank_emoji[i - 1]} [{site}] {title}",
                     "url": url or None,
-                    "description": "\n".join(desc_lines),
+                    "description": description,
                     "color": color,
                     "footer": {"text": f"#{i}  •  {today}"},
                 }]
@@ -224,6 +273,20 @@ def _save_records(records: list, today: str | None = None):
     """jobs_history.json 에 오늘 발송 기록 저장"""
     today = today or date.today().isoformat()
     history = _load_history()
-    history[today] = records
+    history[today] = merge_records(history.get(today, []), records)
     _save_history(history)
-    print(f"[history] {len(records)}건 기록 → {HISTORY_PATH}")
+    print(f"[history] {len(records)}건 기록 (오늘 누적 {len(history[today])}건) → {HISTORY_PATH}")
+
+
+def merge_records(existing: list, new: list) -> list:
+    """같은 날 두 번 발송해도 앞선 발송의 message_id 를 잃지 않는다.
+
+    예전엔 history[today] 를 통째로 덮어써서, 하루에 두 번 돌리면 첫 발송 10건의
+    리액션을 동기화가 못 보게 됐다. 같은 공고를 다시 보내도 메시지는 서로 다르므로
+    message_id 기준으로만 중복을 제거한다 (ID 가 없는 기록은 job_id 기준).
+    """
+    merged = {}
+    for r in [*existing, *new]:
+        if r.get("job_id"):
+            merged[r.get("message_id") or ("no-message", r["job_id"])] = r
+    return list(merged.values())

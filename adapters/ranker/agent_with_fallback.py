@@ -34,6 +34,8 @@ PROMPT_TEMPLATE = """\
 
 [모드 안내]
 {mode_context}
+carried_from 가 비어 있지 않은 공고는 그 날짜에 이미 추천했지만 지원자가 아직 못 본 것이다. \
+새 공고와 동등하게 평가하고, 지난 추천이라는 이유로 깎지 마.
 
 {applied_block}\
 ---
@@ -95,6 +97,7 @@ def agent_rank(
             "experience": j.get("experience", ""),
             "location":   j.get("location", ""),
             "tags":       j.get("tags", ""),
+            "carried_from": j.get("_carried_from", ""),
         })
 
     jobs_json = json.dumps(slim_jobs, ensure_ascii=False, indent=2)

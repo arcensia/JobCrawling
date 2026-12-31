@@ -17,6 +17,9 @@ class DiscordConfig(BaseModel):
     bot_token: str = ""
     channel_id: str = ""
     top_n: int = 10
+    spotlight_n: int = 3     # 상세(이유·강점·경고)로 보낼 상위 건수. 나머지 Top N 은 한 줄
+    send_rest: bool = False  # Top N 밖 "참고 공고" 묶음 발송 여부 (하루 100건 — 읽는 비용이 더 컸다)
+    carry_over_days: int = 7  # 리액션 없는 지난 추천을 며칠간 다시 후보에 올릴지 (무반응 = 못 본 것)
 
 
 class TailorConfig(BaseModel):

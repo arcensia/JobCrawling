@@ -139,12 +139,18 @@ async def on_raw_reaction_remove(payload: discord.RawReactionActionEvent):
         return
 
     msg_id = str(payload.message_id)
-    job_index: dict = getattr(client, "_job_index", {})
+    client._job_index = job_index = load_history()
     if msg_id not in job_index:
         return
 
     record = job_index[msg_id]
     job_id = record["job_id"]
+
+    # 이월·재발송된 공고는 다른 메시지에 리액션이 남아 있을 수 있다.
+    # 여기서 지우지 않고, 모든 메시지를 확인하는 sync_once() 에 맡긴다.
+    if sum(r["job_id"] == job_id for r in job_index.values()) > 1:
+        log.info("리액션 제거 → 메시지가 여러 개라 다음 동기화에서 판정: %s", record.get("company", "?"))
+        return
 
     applied = load_applied()
     before = len(applied)
