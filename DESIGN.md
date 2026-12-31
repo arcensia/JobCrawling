@@ -132,7 +132,7 @@ RecommendJobs.execute(mode)
   7. notifier.notify_recommendations() → Discord 웹훅 발송
   ↓
 TailorNewInterested.execute()   ← cfg.tailor.enabled 이고 --no-tailor 아닐 때
-  8. select_tailor_targets()     → 최근 🎯 표시 + 미생성 공고만 (domain, 순수)
+  8. eligible_tailor_targets()   → 최근 🎯 표시 + 미생성 공고만 (domain, 순수)
   9. gap_analyzer.analyze()      → 공고 vs 이력서 키워드 갭
  10. tailor_resume.execute()     → claude -p → resume/tailored/{회사}_{job_id}.md
  11. notifier.notify_tailored()  → Discord에 .md 첨부 발송
@@ -146,7 +146,7 @@ TailorNewInterested.execute()   ← cfg.tailor.enabled 이고 --no-tailor 아닐
 
 | 모드 | 설명 |
 |------|------|
-| `today` | 오늘 신규 공고만 추천 (기본) |
+| `today` | 오늘 신규 공고 + 최근 `discord.carry_over_days`일 안에 추천했지만 리액션이 없는 공고 (기본) |
 | `cumulative` | 지금까지 열린 공고 전체 중 추천 |
 | `review` | 관심 공고(`interested` 리액션) 리뷰 |
 
@@ -249,7 +249,7 @@ TailorNewInterested.execute()   ← cfg.tailor.enabled 이고 --no-tailor 아닐
 | 기능 | 방식 |
 |------|------|
 | 공고 발송 | 웹훅 (`discord.webhook_url`) — Top N 개별 메시지 |
-| 리액션 동기화 | `reaction_sync.py` (폴링, 1회성) 또는 `cli/bot.py` (실시간 이벤트) |
+| 리액션 동기화 | `reaction_sync.py` (폴링, 1회성) 또는 `cli/bot.py` (실시간 이벤트). 이월·재발송으로 한 공고의 메시지가 여러 개면 모두 확인해 합산 |
 | 이력서 갭 분석 | `cli/resume_gap.py --send` 로 Discord 발송 |
 
 ---

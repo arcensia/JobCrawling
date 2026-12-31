@@ -78,6 +78,7 @@ def main(
         top_n=cfg.discord.top_n,
         spotlight_n=cfg.discord.spotlight_n,
         send_rest=cfg.discord.send_rest,
+        carry_over_days=cfg.discord.carry_over_days,
     )
 
     usecase = RecommendJobs(

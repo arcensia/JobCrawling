@@ -26,10 +26,24 @@ SITE_COLORS = {
     "잡코리아": 0x00C08B,
 }
 
-REACTION_GUIDE = (
-    "🎯 관심  |  ✅ 지원함  |  ❌ 패스\n"
-    "못 본 추천은 7일간 다시 후보에 올라옴 (↩ 표시). 안 볼 거면 ❌"
-)
+REACTION_GUIDE = "🎯 관심  |  ✅ 지원함  |  ❌ 패스"
+
+
+def build_header_description(
+    total: int, top_n: int, carried: int, spotlight_n: int, carry_over_days: int,
+) -> str:
+    """헤더 임베드 본문. 안내 문구의 숫자는 설정값을 그대로 따른다."""
+    breakdown = f"새 공고 {total - carried}건 + 못 본 지난 추천 {carried}건" if carried else f"후보 {total}건"
+    if spotlight_n < 1:
+        detail = "모두 짧게 표시."
+    elif spotlight_n >= top_n:
+        detail = "모두 상세."
+    else:
+        detail = f"상위 {spotlight_n}건은 상세, 나머지는 짧게."
+    lines = [f"{breakdown} → 프로필 매칭 **Top {top_n}건**. {detail}", "", REACTION_GUIDE]
+    if carry_over_days > 0:
+        lines.append(f"못 본 추천은 {carry_over_days}일간 다시 후보에 올라옴 (↩ 표시). 안 볼 거면 ❌")
+    return "\n".join(lines)
 
 
 def build_description(job: dict, spotlight: bool, has_snapshot: bool) -> str:
@@ -72,11 +86,13 @@ def build_description(job: dict, spotlight: bool, has_snapshot: bool) -> str:
 
 
 class DiscordWebhookNotifier:
-    def __init__(self, webhook_url: str, top_n: int, spotlight_n: int = 3, send_rest: bool = False):
+    def __init__(self, webhook_url: str, top_n: int, spotlight_n: int = 3, send_rest: bool = False,
+                 carry_over_days: int = 7):
         self._webhook_url = webhook_url
         self._top_n = top_n
         self._spotlight_n = spotlight_n
         self._send_rest = send_rest
+        self._carry_over_days = carry_over_days
 
     def notify_recommendations(
         self,
@@ -92,7 +108,8 @@ class DiscordWebhookNotifier:
         rest_dicts = list(rest_jobs)
         carried = sum(1 for j in top_dicts + rest_dicts if j.get("_carried_from"))
 
-        self._send_header(self._webhook_url, total, self._top_n, today, mode_label, carried=carried)
+        self._send_header(self._webhook_url, total, self._top_n, today, mode_label, carried=carried,
+                          spotlight_n=self._spotlight_n, carry_over_days=self._carry_over_days)
         records = self._send_top_jobs(
             self._webhook_url, top_dicts, snapshots, today, spotlight_n=self._spotlight_n,
         )
@@ -124,15 +141,13 @@ class DiscordWebhookNotifier:
 
     @staticmethod
     def _send_header(webhook_url: str, total: int, top_n: int, today: str,
-                     mode_label: str = "오늘 신규", carried: int = 0):
-        breakdown = f"새 공고 {total - carried}건 + 못 본 지난 추천 {carried}건" if carried else f"후보 {total}건"
+                     mode_label: str = "오늘 신규", carried: int = 0,
+                     spotlight_n: int = 3, carry_over_days: int = 7):
         payload = {
             "embeds": [{
                 "title": f"📋 채용공고 추천 [{mode_label}] — {today}",
-                "description": (
-                    f"{breakdown} → 프로필 매칭 **Top {top_n}건**. "
-                    f"상위 3건은 상세, 나머지는 한 줄.\n\n"
-                    f"{REACTION_GUIDE}"
+                "description": build_header_description(
+                    total, top_n, carried, spotlight_n, carry_over_days,
                 ),
                 "color": 0x5865F2,
             }]
@@ -267,10 +282,11 @@ def merge_records(existing: list, new: list) -> list:
     """같은 날 두 번 발송해도 앞선 발송의 message_id 를 잃지 않는다.
 
     예전엔 history[today] 를 통째로 덮어써서, 하루에 두 번 돌리면 첫 발송 10건의
-    리액션을 동기화가 못 보게 됐다. 같은 job_id 는 최신 기록으로 교체한다.
+    리액션을 동기화가 못 보게 됐다. 같은 공고를 다시 보내도 메시지는 서로 다르므로
+    message_id 기준으로만 중복을 제거한다 (ID 가 없는 기록은 job_id 기준).
     """
-    by_id = {r.get("job_id"): r for r in existing if r.get("job_id")}
-    for r in new:
+    merged = {}
+    for r in [*existing, *new]:
         if r.get("job_id"):
-            by_id[r["job_id"]] = r
-    return list(by_id.values())
+            merged[r.get("message_id") or ("no-message", r["job_id"])] = r
+    return list(merged.values())

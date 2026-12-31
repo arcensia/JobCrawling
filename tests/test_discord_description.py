@@ -43,5 +43,21 @@ def test_same_day_second_send_keeps_earlier_records():
     from adapters.notifier.discord_webhook import merge_records
     first = [{"job_id": "a", "message_id": "1"}, {"job_id": "b", "message_id": "2"}]
     second = [{"job_id": "b", "message_id": "3"}, {"job_id": "c", "message_id": "4"}]
-    merged = {r["job_id"]: r["message_id"] for r in merge_records(first, second)}
-    assert merged == {"a": "1", "b": "3", "c": "4"}
+    merged = [(r["job_id"], r["message_id"]) for r in merge_records(first, second)]
+    # b 는 두 번 발송됐으므로 두 메시지 모두 남아야 한다
+    assert merged == [("a", "1"), ("b", "2"), ("b", "3"), ("c", "4")]
+    assert merge_records(first, first) == first
+
+
+def test_header_numbers_follow_settings():
+    from adapters.notifier.discord_webhook import build_header_description
+    d = build_header_description(total=20, top_n=10, carried=4, spotlight_n=5, carry_over_days=3)
+    assert "새 공고 16건 + 못 본 지난 추천 4건" in d
+    assert "상위 5건은 상세" in d and "3일간" in d
+
+
+def test_header_omits_disabled_features():
+    from adapters.notifier.discord_webhook import build_header_description
+    d = build_header_description(total=20, top_n=10, carried=0, spotlight_n=0, carry_over_days=0)
+    assert "상위" not in d and "다시 후보" not in d
+    assert "❌ 패스" in d

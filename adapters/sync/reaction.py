@@ -71,10 +71,57 @@ def _parse_reaction(message: dict) -> str | None:
     return REACTION_MAP[chosen] if chosen else None
 
 
+def _group_by_job(records: list) -> dict[str, list]:
+    """job_id → 발송 기록 목록 (발송 순서 유지).
+
+    이월·같은 날 재발송 때문에 공고 1건이 메시지 여러 개를 가질 수 있다.
+    """
+    by_job: dict[str, list] = {}
+    for r in records:
+        by_job.setdefault(r["job_id"], []).append(r)
+    return by_job
+
+
+def _collect_reaction(token: str, channel_id: str, message_ids: list) -> tuple[str | None, int, int]:
+    """공고의 모든 메시지를 조회해 (최우선 리액션, 삭제된 메시지 수, 조회 실패 수) 반환."""
+    found = set()
+    missing = failed = 0
+    for message_id in message_ids:
+        try:
+            msg = _get_message(token, channel_id, message_id)
+            time.sleep(0.5)
+        except Exception as e:
+            print(f"  [sync] 메시지 조회 실패 (msg={message_id}): {e}")
+            failed += 1
+            continue
+        if msg is None:
+            missing += 1
+            continue
+        found.add(_parse_reaction(msg))
+    reaction = next((REACTION_MAP[e] for e in PRIORITY if REACTION_MAP[e] in found), None)
+    return reaction, missing, failed
+
+
+def _is_uncertain(reaction: str | None, existing: dict | None, missing: int, failed: int) -> bool:
+    """못 읽은 메시지 때문에 기존 기록을 바꾸면 안 되는 상황인지 판단.
+
+    - 리액션을 못 찾음: 못 읽은 메시지(삭제·조회 실패)에 있을 수 있으므로 '제거'로 보지 않는다.
+    - 기존보다 낮은 우선순위만 찾음: 조회 실패가 있으면 다음 동기화로 미룬다.
+      삭제된 메시지는 다시 읽을 수 없으므로 남은 메시지의 리액션을 따른다.
+    """
+    if reaction is None:
+        return bool(missing or failed)
+    if not failed or not existing:
+        return False
+    rank = [REACTION_MAP[e] for e in PRIORITY]
+    return rank.index(reaction) > rank.index(existing["status"])
+
+
 def sync_once(dry_run: bool = False) -> int:
     """
     Discord 메시지 폴링 → applied.json + pool reaction 동기화.
-    리액션 제거도 감지해 null로 복원.
+    공고 1건의 메시지가 여러 개면 모두 확인해 합산하고,
+    모든 메시지를 읽었는데 리액션이 없을 때만 제거로 보고 null로 복원.
     반환: 변경된 건수
     """
     from adapters.repository.json_pool import load_pool, save_pool, set_reaction
@@ -97,28 +144,20 @@ def sync_once(dry_run: bool = False) -> int:
     updated = 0
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-    latest_by_job = {r["job_id"]: r for r in all_records}
-
-    for record in latest_by_job.values():
-        job_id = record["job_id"]
-        message_id = record.get("message_id")
-        if not message_id:
+    for job_id, records in _group_by_job(all_records).items():
+        record = records[-1]  # 회사·제목 등은 가장 최근 발송 기록을 쓴다
+        message_ids = list(dict.fromkeys(r["message_id"] for r in records if r.get("message_id")))
+        if not message_ids:
             continue
 
-        try:
-            msg = _get_message(token, channel_id, message_id)
-            time.sleep(0.5)
-        except Exception as e:
-            print(f"  [sync] 메시지 조회 실패 (msg={message_id}): {e}")
-            continue
-
-        if msg is None:
-            continue
-
-        reaction = _parse_reaction(msg)
-        changed = set_reaction(pool, job_id, reaction, now)
-
+        reaction, missing, failed = _collect_reaction(token, channel_id, message_ids)
         existing = applied_index.get(job_id)
+        if _is_uncertain(reaction, existing, missing, failed):
+            if existing:  # 유지하기로 한 기록은 pool 에도 맞춰 둔다 (반응한 공고가 다시 이월되지 않게)
+                set_reaction(pool, job_id, existing["status"], now)
+            continue
+
+        changed = set_reaction(pool, job_id, reaction, now)
 
         if reaction:
             if existing:

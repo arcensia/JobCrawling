@@ -118,7 +118,7 @@ cli/main.py (Composition Root)
         7. notifier.notify_recommendations()  → adapters/notifier/discord_webhook.py
        ↓
        usecase/tailor_new_interested.py  (cfg.tailor.enabled 이고 --no-tailor 아닐 때)
-        8. select_tailor_targets()            → domain/tailor_target.py (신규 🎯만 선별)
+        8. eligible_tailor_targets()          → domain/tailor_target.py (신규 🎯만 선별)
         9. gap_analyzer.analyze()             → adapters/resume/keyword_gap.py
        10. tailor_resume.execute()            → adapters/resume/claude_tailor.py → resume/tailored/
        11. notifier.notify_tailored()         → Discord에 .md 첨부 발송
