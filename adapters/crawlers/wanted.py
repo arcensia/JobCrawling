@@ -43,10 +43,10 @@ def parse_wanted_items(raw: list[dict]) -> list[dict]:
 
 def fetch_wanted(cfg: AppConfig, limit: int = 50) -> list[dict]:
     results = []
+    raw = []
     url = "https://www.wanted.co.kr/api/chaos/navigation/v1/results"
     headers = {"Referer": "https://www.wanted.co.kr/"}
     try:
-        raw = []
         for offset in range(0, MAX_ITEMS, PAGE_SIZE):
             params = {
                 "country": "kr",
@@ -58,13 +58,17 @@ def fetch_wanted(cfg: AppConfig, limit: int = 50) -> list[dict]:
             }
             r = http.get(url, params=params, headers=headers)
             if r.status_code != 200:
+                print(f"[wanted] HTTP {r.status_code} — 앞서 받은 {len(raw)}건까지만 처리")
                 break
             data = r.json().get("data", [])
             if not data:
                 break
             raw.extend(data)
             time.sleep(0.5)
+    except Exception as e:
+        print(f"[wanted] 오류: {e} — 앞서 받은 {len(raw)}건까지만 처리")
 
+    try:
         results = parse_wanted_items(raw)
         print(f"[wanted] {len(results)}건 수집")
     except Exception as e:

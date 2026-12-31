@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 import adapters.crawlers.wanted as wanted
 
 SERVER_MAX_LIMIT = 20
@@ -45,3 +47,31 @@ def test_stops_at_max_items(monkeypatch):
     wanted.fetch_wanted(SimpleNamespace(), limit=1000)
 
     assert len(requested) == wanted.MAX_ITEMS // wanted.PAGE_SIZE
+
+
+def _patch_pages(monkeypatch, pages):
+    """pages: 요청 순서대로 돌려줄 (status, 항목 수) 또는 예외."""
+    queue = list(pages)
+
+    def fake_get(url, params=None, headers=None, **kw):
+        page = queue.pop(0)
+        if isinstance(page, Exception):
+            raise page
+        status, count = page
+        offset = int(params["offset"])
+        data = [_item(offset + i) for i in range(count)]
+        return SimpleNamespace(status_code=status, json=lambda: {"data": data})
+
+    monkeypatch.setattr(wanted.http, "get", fake_get)
+    monkeypatch.setattr(wanted.time, "sleep", lambda s: None)
+    return queue
+
+
+@pytest.mark.parametrize("broken_page", [(200, 0), (503, 0), ConnectionError("끊김")])
+def test_broken_middle_page_keeps_earlier_pages(monkeypatch, broken_page):
+    remaining = _patch_pages(monkeypatch, [(200, 20), (200, 20), broken_page, (200, 20)])
+
+    jobs = wanted.fetch_wanted(SimpleNamespace(), limit=100)
+
+    assert len(jobs) == 40
+    assert len(remaining) == 1  # 중단 뒤에는 더 요청하지 않는다
