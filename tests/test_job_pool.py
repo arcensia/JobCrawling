@@ -212,3 +212,42 @@ class TestPersistence:
         assert loaded.keys() == base_pool.keys()
         for jid in base_pool:
             assert loaded[jid]["status"] == base_pool[jid]["status"]
+
+
+# ── 미확인 지난 추천 이월 ───────────────────────────────────────
+from adapters.repository.json_pool import recently_sent_ids
+
+
+def _entry(first_seen, reaction=None, status="open"):
+    return {"first_seen": first_seen, "last_seen": first_seen, "status": status,
+            "reaction": reaction, "reaction_at": None, "miss_count": 0,
+            "job": {"site": "원티드", "company": "c", "title": f"t-{first_seen}"}}
+
+
+def test_today_includes_unreacted_recent_recommendations_with_marker():
+    pool = {
+        "new1": _entry("2026-10-06"),
+        "old-unseen": _entry("2026-10-05"),
+        "old-reacted": _entry("2026-10-05", reaction="interested"),
+        "old-never-sent": _entry("2026-10-05"),
+        "old-closed": _entry("2026-10-05", status="closed"),
+    }
+    recent = {"old-unseen": "2026-10-05", "old-reacted": "2026-10-05", "old-closed": "2026-10-05"}
+    got = get_candidates(pool, "today", "2026-10-06", recently_sent=recent)
+    titles = {j["title"]: j for j in got}
+    assert "t-2026-10-06" in titles and "_carried_from" not in titles["t-2026-10-06"]
+    carried = [j for j in got if j.get("_carried_from")]
+    assert len(carried) == 1 and carried[0]["_carried_from"] == "2026-10-05"
+    assert len(got) == 2  # reacted / never-sent / closed 는 제외
+
+
+def test_recently_sent_ids_window_excludes_today_and_keeps_latest_date():
+    history = {
+        "2026-09-20": [{"job_id": "a"}],                 # 창 밖
+        "2026-10-01": [{"job_id": "b"}, {"job_id": "c"}],
+        "2026-10-04": [{"job_id": "c"}],                 # c 는 최신일로
+        "2026-10-06": [{"job_id": "d"}],                 # 오늘은 제외
+    }
+    got = recently_sent_ids(history, "2026-10-06", days=7)
+    assert got == {"b": "2026-10-01", "c": "2026-10-04"}
+    assert recently_sent_ids(history, "2026-10-06", days=0) == {}

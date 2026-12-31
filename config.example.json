@@ -16,7 +16,10 @@
     "webhook_url": "https://discord.com/api/webhooks/YOUR_WEBHOOK_URL",
     "bot_token": "YOUR_BOT_TOKEN",
     "channel_id": "YOUR_CHANNEL_ID",
-    "top_n": 10
+    "top_n": 10,
+    "spotlight_n": 3,
+    "send_rest": false,
+    "carry_over_days": 7
   },
   "tailor": {
     "enabled": true,

@@ -6,7 +6,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from core.path import POOL_PATH, CLOSED_PATH
+from core.path import POOL_PATH, CLOSED_PATH, HISTORY_PATH
 from domain.job import make_job_id
 from domain.filter import is_candidate
 
@@ -110,13 +110,22 @@ def get_candidates(
     today: str,
     max_days: int = 30,
     exclude_keywords: list | None = None,
+    recently_sent: dict | None = None,
 ) -> list:
+    """후보 선정.
+
+    today 모드는 오늘 처음 본 공고에 더해, **이전에 추천했지만 리액션이 없는 공고**
+    (`recently_sent`: job_id → 마지막 추천일)도 포함한다. 사용자가 그날 못 본 추천이
+    조용히 사라지지 않고 새 공고와 함께 다시 랭킹되도록. 그런 공고에는
+    `_carried_from` 에 지난 추천일을 적어 랭커·알림이 구분할 수 있게 한다.
+    """
     cutoff = (
         datetime.date.fromisoformat(today) - datetime.timedelta(days=max_days)
     ).isoformat()
+    recently_sent = recently_sent or {}
 
     result = []
-    for entry in pool.values():
+    for jid, entry in pool.items():
         if entry["status"] != "open":
             continue
         if mode == "review":
@@ -130,11 +139,30 @@ def get_candidates(
         if mode == "today":
             if entry["first_seen"] == today:
                 result.append(entry["job"])
+            elif jid in recently_sent:
+                result.append({**entry["job"], "_carried_from": recently_sent[jid]})
         else:
             if entry["last_seen"] >= cutoff:
                 result.append(entry["job"])
 
     return result
+
+
+def recently_sent_ids(history: dict, today: str, days: int) -> dict:
+    """jobs_history.json 에서 최근 N일(오늘 제외) 추천된 job_id → 가장 최근 추천일."""
+    if days < 1:
+        return {}
+    since = (datetime.date.fromisoformat(today) - datetime.timedelta(days=days)).isoformat()
+    out: dict = {}
+    for day in sorted(history):
+        if not (since <= day < today):
+            continue
+        records = history[day] if isinstance(history[day], list) else history[day].get("jobs", [])
+        for r in records:
+            jid = r.get("job_id")
+            if jid:
+                out[jid] = day
+    return out
 
 
 def pool_summary(pool: dict) -> dict:
@@ -148,8 +176,9 @@ def pool_summary(pool: dict) -> dict:
 
 
 class JsonJobRepository:
-    def __init__(self, exclude_keywords: list[str] | None = None):
+    def __init__(self, exclude_keywords: list[str] | None = None, carry_over_days: int = 7):
         self._exclude_keywords = exclude_keywords or []
+        self._carry_over_days = carry_over_days
 
     def load(self) -> dict:
         return load_pool()
@@ -164,7 +193,17 @@ class JsonJobRepository:
         return flush_closed(pool)
 
     def candidates(self, pool: dict, mode: str, today: str) -> list[dict]:
-        return get_candidates(pool, mode=mode, today=today, exclude_keywords=self._exclude_keywords)
+        recently = {}
+        if mode == "today" and HISTORY_PATH.exists():
+            try:
+                history = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+                recently = recently_sent_ids(history, today, self._carry_over_days)
+            except (OSError, ValueError):
+                recently = {}
+        return get_candidates(
+            pool, mode=mode, today=today,
+            exclude_keywords=self._exclude_keywords, recently_sent=recently,
+        )
 
     def summary(self, pool: dict) -> dict:
         return pool_summary(pool)

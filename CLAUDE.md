@@ -184,6 +184,9 @@ cli/main.py (Composition Root)
 - `discord.webhook_url` — 웹훅 발송 URL (필수)
 - `discord.bot_token` / `channel_id` — bot.py, reaction_sync.py에 필요
 - `discord.top_n` — 개별 발송할 Top N 수 (기본 10)
+- `discord.spotlight_n` — 이유·강점·경고까지 상세로 보낼 상위 건수 (기본 3). 나머지는 짧게
+- `discord.send_rest` — Top N 밖 "참고 공고" 묶음 발송 (기본 false)
+- `discord.carry_over_days` — 리액션 없는 지난 추천을 며칠간 today 후보에 다시 올릴지 (기본 7). 이월 공고는 `_carried_from` 으로 표시되고 Discord 에 ↩ 로 나온다
 - `tailor.enabled` — 파이프라인 끝의 맞춤 이력서 자동 생성 on/off (기본 true)
 - `tailor.lookback_days` — 며칠 내 🎯 리액션까지 대상에 포함할지 (기본 2)
 - `tailor.max_per_run` — 1회 실행당 생성 상한 (기본 3, claude 호출당 최대 5분)
