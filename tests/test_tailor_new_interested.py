@@ -166,3 +166,17 @@ def test_already_tailored_are_not_regenerated():
     use_case.execute(today=TODAY)
 
     assert [c[0] for c in tailor.calls] == ["b"]
+
+
+def test_failed_jobs_do_not_consume_the_limit():
+    """스냅샷이 없거나 생성에 실패한 공고가 앞에 있어도 상한만큼은 만들어진다."""
+    jobs = [_job(str(i)) for i in range(5)]
+    snapshots = {f"/tmp/{i}.md": "본문" for i in range(1, 5)}  # 0번은 스냅샷 없음
+    tailor = FakeTailorResume(fail_for={"1"})
+    use_case, _ = _make(source=FakeSource(jobs=jobs, snapshots=snapshots), tailor_resume=tailor)
+    use_case._max_per_run = 2
+
+    created = use_case.execute(today=TODAY)
+
+    assert [p.stem[-1] for p in created] == ["2", "3"]
+    assert [c[0] for c in tailor.calls] == ["1", "2", "3"]
