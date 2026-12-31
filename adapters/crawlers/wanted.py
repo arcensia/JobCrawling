@@ -5,6 +5,8 @@ from core.config import AppConfig
 
 WANTED_DEV_PARENT_ID = 518
 WANTED_LOC = {"서울", "경기", "인천"}
+PAGE_SIZE = 20  # 100 이면 200 응답에 빈 목록이 온다 (2026-12-28 확인)
+MAX_ITEMS = 400
 
 
 def parse_wanted_items(raw: list[dict]) -> list[dict]:
@@ -45,13 +47,13 @@ def fetch_wanted(cfg: AppConfig, limit: int = 50) -> list[dict]:
     headers = {"Referer": "https://www.wanted.co.kr/"}
     try:
         raw = []
-        for offset in range(0, 301, 100):
+        for offset in range(0, MAX_ITEMS, PAGE_SIZE):
             params = {
                 "country": "kr",
                 "job_sort": "job.latest_order",
                 "years": "-1",
                 "locations": "all",
-                "limit": "100",
+                "limit": str(PAGE_SIZE),
                 "offset": str(offset),
             }
             r = http.get(url, params=params, headers=headers)
